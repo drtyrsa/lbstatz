@@ -14,6 +14,7 @@ type filterFlags struct {
 	from    string
 	to      string
 	last    int
+	newOnly bool
 	artist  string
 	album   string
 	track   string
@@ -63,6 +64,7 @@ func (ff *filterFlags) toFilter() (store.Filter, error) {
 	return store.Filter{
 		From:    from,
 		To:      to,
+		NewOnly: ff.newOnly,
 		Artist:  ff.artist,
 		Album:   ff.album,
 		Track:   ff.track,

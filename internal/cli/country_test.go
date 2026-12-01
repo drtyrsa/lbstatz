@@ -57,10 +57,14 @@ func TestCountryFilterCommands(t *testing.T) {
 		{[]string{"top", "albums"}, `[{"rank":1,"count":2,"name":"Album","artist":"Band"}]`},
 		{[]string{"top", "tracks", "--album", "Album", "--artist", "Band", "--track", "Song"}, `[{"rank":1,"count":2,"name":"Song","artist":"Band","mbid":"rec"}]`},
 		{[]string{"top", "artists", "--last", "7"}, `[{"rank":1,"count":1,"name":"Band","mbid":"uk"}]`},
+		{[]string{"top", "artists", "--last", "7", "--new-only"}, `[]`},
+		{[]string{"top", "artists", "--to", now.Format("2006-01-02"), "--new-only"}, `[{"rank":1,"count":2,"name":"Band","mbid":"uk"}]`},
 		{[]string{"top", "genres"}, `{"coverage":{"total":2,"covered":2},"rows":[{"rank":1,"count":2,"name":"rock"}]}`},
 		{[]string{"top", "countries"}, `{"coverage":{"total":2,"covered":2},"rows":[{"rank":1,"count":2,"name":"United Kingdom","code":"GB"}]}`},
 		{[]string{"eras"}, `{"coverage":{"total":2,"covered":2},"rows":[{"start":1990,"listens":2,"bucket_years":10}]}`},
 		{[]string{"listens", "--last", "7", "-n", "1"}, ""},
+		{[]string{"listens", "--from", now.Format("2006-01-02"), "--new-only"}, `[]`},
+		{[]string{"listens", "--new-only", "-n", "1"}, ""},
 	}
 	for _, tc := range cases {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
@@ -71,7 +75,7 @@ func TestCountryFilterCommands(t *testing.T) {
 			if err := cmd.Execute(); err != nil {
 				t.Fatal(err)
 			}
-			if tc.args[0] == "listens" {
+			if tc.want == "" {
 				var rows []store.ListenRow
 				if err := json.Unmarshal(out.Bytes(), &rows); err != nil {
 					t.Fatal(err)

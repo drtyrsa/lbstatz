@@ -66,6 +66,7 @@ func newTopCmd(configPath *string) *cobra.Command {
 		},
 	}
 	ff.bind(cmd)
+	cmd.Flags().BoolVar(&ff.newOnly, "new-only", false, "rank only items first heard in the window (with --from or --last)")
 	cmd.Flags().IntVar(&minVotes, "min-votes", 1,
 		"ignore genre tags with fewer than this many MusicBrainz votes")
 	return cmd

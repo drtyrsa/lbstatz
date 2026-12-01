@@ -35,5 +35,6 @@ func newListensCmd(configPath *string) *cobra.Command {
 		},
 	}
 	ff.bind(cmd)
+	cmd.Flags().BoolVar(&ff.newOnly, "new-only", false, "show only plays of tracks first heard in the window (with --from or --last)")
 	return cmd
 }

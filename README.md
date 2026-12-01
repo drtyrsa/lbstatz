@@ -136,6 +136,7 @@ lbstatz top tracks  --artist "Radiohead"                 # top tracks by an arti
 lbstatz top tracks  --album  "OK Computer"               # top tracks on an album
 lbstatz top albums  --artist "Radiohead" --from 2024-01-01 --to 2024-12-31
 lbstatz top albums  --last 30                            # the last 30 days
+lbstatz top artists --last 30 --new-only                 # artists first heard in the last 30 days
 lbstatz top artists --country GB --last 30               # artists from the United Kingdom
 lbstatz top tracks  --track  "Karma Police"              # one row: total plays of a track
 lbstatz top artists -n 20 --json
@@ -191,6 +192,7 @@ The raw listen log, most recent first — same filters as `top`.
 lbstatz listens --artist "Björk" -n 50
 lbstatz listens --album "Homogenic" --from 2023-06-01 --json
 lbstatz listens --last 7                                 # everything from the last week
+lbstatz listens --last 7 --new-only                      # plays of tracks discovered in the last 7 days
 lbstatz listens --country "Iceland" --last 7             # listens by artists from Iceland
 ```
 
@@ -209,6 +211,12 @@ Shared by `top`, `eras` and `listens`:
 | `--country` | Filter by the primary artist's country, as a two-letter code or country name (requires `enrich`). |
 | `-n, --limit` | Cap the number of rows (`0` = all, the default). |
 | `--json` | Emit JSON instead of text. |
+
+`top` and `listens` accept `--new-only` with `--from` or `--last`. `top` ranks items
+first heard in the window for whichever category you choose. `listens` shows every play
+of tracks first heard in the window, including repeat plays. Both commands check your
+entire earlier synced history, even when you filter by artist, album, track or country.
+Without a start date, `--new-only` has no effect.
 
 `top genres` also takes `--min-votes` (default `1`). `eras` takes `--bucket decade|year`
 (default `decade`) and `--trend`; the two are mutually exclusive, since `--trend` replaces

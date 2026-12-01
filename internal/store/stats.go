@@ -68,7 +68,13 @@ func (s *Store) TopGenres(ctx context.Context, f Filter, minVotes, limit int) ([
 
 	q := cte + `
 		SELECT g.tag, COUNT(*) AS c
-		FROM f JOIN genres g ON g.rec = f.recording_mbid
+		FROM f JOIN genres g ON g.rec = f.recording_mbid`
+	if f.newInWindow() {
+		previous, previousArgs := genreCTE(Filter{To: f.From}, minVotes)
+		q += " WHERE g.tag NOT IN (" + previous + " SELECT tag FROM genres)"
+		args = append(args, previousArgs...)
+	}
+	q += `
 		GROUP BY g.tag
 		ORDER BY c DESC, g.tag ASC`
 	if limit > 0 {
@@ -116,17 +122,25 @@ func (s *Store) genreCoverage(ctx context.Context, f Filter, minVotes int) (Cove
 func (s *Store) TopCountries(ctx context.Context, f Filter, limit int) ([]TopRow, Coverage, error) {
 	whereClause, args := f.whereAs("l")
 
+	rankWhere := andWhere(whereClause, "a.country <> ''")
+	rankArgs := args
+	if f.newInWindow() {
+		rankWhere = andWhere(rankWhere, `a.country NOT IN (
+			SELECT a.country FROM listens l JOIN artists a ON a.mbid = l.artist_mbid
+			WHERE l.listened_at < ?)`)
+		rankArgs = append(rankArgs, f.From)
+	}
 	q := `
 		SELECT a.country, COUNT(*) AS c
 		FROM listens l
-		JOIN artists a ON a.mbid = l.artist_mbid` + andWhere(whereClause, "a.country <> ''") + `
+		JOIN artists a ON a.mbid = l.artist_mbid` + rankWhere + `
 		GROUP BY a.country
 		ORDER BY c DESC, a.country ASC`
 	if limit > 0 {
 		q += fmt.Sprintf(" LIMIT %d", limit)
 	}
 
-	rows, err := s.query(ctx, q, args...)
+	rows, err := s.query(ctx, q, rankArgs...)
 	if err != nil {
 		return nil, Coverage{}, err
 	}

@@ -39,6 +39,7 @@ func ParseEntity(s string) (Entity, error) {
 type Filter struct {
 	From    int64
 	To      int64
+	NewOnly bool
 	Artist  string
 	Album   string
 	Track   string
@@ -135,17 +136,30 @@ func andWhere(clause, cond string) string {
 	return clause + " AND " + cond
 }
 
+const (
+	albumKey = "CASE WHEN release_mbid <> '' THEN 'm:'||release_mbid ELSE 'n:'||lower(artist_name)||'|'||lower(release_name) END"
+	trackKey = "CASE WHEN recording_mbid <> '' THEN 'm:'||recording_mbid ELSE 'n:'||lower(artist_name)||'|'||lower(track_name) END"
+)
+
+func (f Filter) newInWindow() bool { return f.NewOnly && f.From > 0 }
+
+// whereForItem compares the same key used for grouping against the entire earlier history.
+// The other filters narrow which plays to show once an item qualifies as a discovery.
+func (f Filter) whereForItem(key string) (string, []any) {
+	clause, args := f.where()
+	if f.newInWindow() {
+		clause = andWhere(clause, key+" NOT IN (SELECT "+key+" FROM listens WHERE listened_at < ?)")
+		args = append(args, f.From)
+	}
+	return clause, args
+}
+
 // topArtists groups by artist name (case-insensitive), matching how listens are credited,
 // and labels each group with its most frequently used MBID. Grouping by name rather than by
 // the contributor MBID set keeps one artist as one row instead of splitting per collaboration.
 func (s *Store) topArtists(ctx context.Context, f Filter, limit int) ([]TopRow, error) {
-	whereClause, args := f.where()
-	guard := "artist_name <> ''"
-	if whereClause == "" {
-		whereClause = " WHERE " + guard
-	} else {
-		whereClause += " AND " + guard
-	}
+	whereClause, args := f.whereForItem("lower(artist_name)")
+	whereClause = andWhere(whereClause, "artist_name <> ''")
 
 	q := `
 		SELECT a.name, a.c, COALESCE(m.mbid, '')
@@ -195,12 +209,12 @@ func (s *Store) Top(ctx context.Context, entity Entity, f Filter, limit int) ([]
 	var keyExpr, nameCol, mbidCol, notEmpty string
 	switch entity {
 	case Albums:
-		keyExpr = "CASE WHEN release_mbid <> '' THEN 'm:'||release_mbid ELSE 'n:'||lower(artist_name)||'|'||lower(release_name) END"
+		keyExpr = albumKey
 		nameCol = "release_name"
 		mbidCol = "release_mbid"
 		notEmpty = "(release_name <> '' OR release_mbid <> '')"
 	case Tracks:
-		keyExpr = "CASE WHEN recording_mbid <> '' THEN 'm:'||recording_mbid ELSE 'n:'||lower(artist_name)||'|'||lower(track_name) END"
+		keyExpr = trackKey
 		nameCol = "track_name"
 		mbidCol = "recording_mbid"
 		notEmpty = "(track_name <> '' OR recording_mbid <> '')"
@@ -208,12 +222,8 @@ func (s *Store) Top(ctx context.Context, entity Entity, f Filter, limit int) ([]
 		return nil, fmt.Errorf("invalid entity")
 	}
 
-	whereClause, args := f.where()
-	if whereClause == "" {
-		whereClause = " WHERE " + notEmpty
-	} else {
-		whereClause += " AND " + notEmpty
-	}
+	whereClause, args := f.whereForItem(keyExpr)
+	whereClause = andWhere(whereClause, notEmpty)
 
 	// Label each group with its most-common (name, artist) pair rather than MAX(), which would
 	// surface a lexicographically-largest outlier (e.g. a stray track name in the release field).
@@ -258,7 +268,7 @@ func (s *Store) Top(ctx context.Context, entity Entity, f Filter, limit int) ([]
 }
 
 func (s *Store) Listens(ctx context.Context, f Filter, limit int) ([]ListenRow, error) {
-	whereClause, args := f.where()
+	whereClause, args := f.whereForItem(trackKey)
 	q := `
 		SELECT listened_at, artist_name, track_name, release_name, artist_mbid, recording_mbid, release_mbid
 		FROM listens` + whereClause + `
