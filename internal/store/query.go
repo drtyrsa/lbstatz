@@ -154,30 +154,44 @@ func (f Filter) whereForItem(key string) (string, []any) {
 	return clause, args
 }
 
-// topArtists groups by artist name (case-insensitive), matching how listens are credited,
-// and labels each group with its most frequently used MBID. Grouping by name rather than by
-// the contributor MBID set keeps one artist as one row instead of splitting per collaboration.
+// Resolve credits over the full history so unmapped plays inherit a confirmed alias and
+// an in-window spelling can be traced to an earlier play under another name.
 func (s *Store) topArtists(ctx context.Context, f Filter, limit int) ([]TopRow, error) {
-	whereClause, args := f.whereForItem("lower(artist_name)")
+	whereClause, args := f.where()
 	whereClause = andWhere(whereClause, "artist_name <> ''")
 
 	q := `
-		SELECT a.name, a.c, COALESCE(m.mbid, '')
-		FROM (
-			SELECT lower(artist_name) AS lname, MAX(artist_name) AS name, COUNT(*) AS c
+		WITH mappings AS (
+			SELECT lower(artist_name) AS credit, artist_mbid, MIN(listened_at) AS first_play,
+				MAX(artist_mbids <> '' AND artist_mbids <> ',' || artist_mbid || ',') AS multiple_artists,
+				ROW_NUMBER() OVER (PARTITION BY lower(artist_name)
+					ORDER BY artist_mbid = '', COUNT(*) DESC, artist_mbid) AS popularity
+			FROM listens WHERE artist_name <> ''
+			GROUP BY lower(artist_name), artist_mbid
+		),
+		credits AS (
+			SELECT credit, MIN(first_play) AS first_play,
+				MAX(CASE WHEN popularity = 1 THEN artist_mbid END) AS mbid,
+				CASE WHEN COUNT(NULLIF(artist_mbid, '')) = 1 AND MAX(multiple_artists) = 0
+					THEN MAX(artist_mbid) END AS solo_mbid
+			FROM mappings GROUP BY credit
+		),
+		in_window AS (
+			SELECT lower(artist_name) AS credit, MAX(artist_name) AS name, COUNT(*) AS plays
 			FROM listens` + whereClause + `
 			GROUP BY lower(artist_name)
-		) a
-		LEFT JOIN (
-			SELECT lname, mbid FROM (
-				SELECT lower(artist_name) AS lname, artist_mbid AS mbid,
-					ROW_NUMBER() OVER (PARTITION BY lower(artist_name) ORDER BY COUNT(*) DESC, artist_mbid) AS rn
-				FROM listens
-				WHERE artist_mbid <> ''
-				GROUP BY lower(artist_name), artist_mbid
-			) WHERE rn = 1
-		) m ON m.lname = a.lname
-		ORDER BY a.c DESC, a.name ASC`
+		)
+		SELECT COALESCE(NULLIF(a.name, ''), MAX(w.name)) AS name, SUM(w.plays) AS plays, MAX(c.mbid)
+		FROM credits c
+		LEFT JOIN in_window w ON w.credit = c.credit
+		LEFT JOIN artists a ON a.mbid = c.solo_mbid
+		GROUP BY c.solo_mbid, CASE WHEN c.solo_mbid IS NULL THEN c.credit END
+		HAVING SUM(w.plays) > 0`
+	if f.newInWindow() {
+		q += " AND MIN(c.first_play) >= ?"
+		args = append(args, f.From)
+	}
+	q += " ORDER BY plays DESC, name ASC, c.solo_mbid"
 	if limit > 0 {
 		q += fmt.Sprintf(" LIMIT %d", limit)
 	}

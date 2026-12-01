@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -280,6 +281,61 @@ func TestTopArtistsMergeByNameAcrossMBIDVariants(t *testing.T) {
 	}
 	if rows[0].MBID != primary {
 		t.Fatalf("mbid = %q, want most-common %q", rows[0].MBID, primary)
+	}
+}
+
+func TestTopArtistsMergeConfirmedAliases(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "aliases.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	ctx := context.Background()
+
+	const canonical = "Messer für Frau Müller"
+	const alias = "Messer Fur Frau Muller"
+	const other = "Нож Для Фрау Мюллер"
+	const collab = "Messer Fur Frau Muller & Guest"
+	joint := mk(base+40, "joint", collab, "", "", artistRA, "", "")
+	joint.ArtistMBIDs = []string{artistRA, bjrk}
+	if _, err := s.UpsertListens(ctx, []listenbrainz.Listen{
+		mk(base, "early", other, "", "", "", "", ""),
+		mk(base+10, "mapped", other, "", "", artistRA, "", ""),
+		mk(base+20, "alias", alias, "", "", artistRA, "", ""),
+		mk(base+30, "unmapped", alias, "", "", "", "", ""),
+		joint,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveArtists(ctx, []string{artistRA}, map[string]listenbrainz.ArtistMeta{
+		artistRA: {MBID: artistRA, Name: canonical},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		filter Filter
+		want   []TopRow
+	}{
+		{"all time", Filter{}, []TopRow{
+			{Rank: 1, Name: canonical, Count: 4, MBID: artistRA},
+			{Rank: 2, Name: collab, Count: 1, MBID: artistRA},
+		}},
+		{"only collaboration is new", Filter{From: base + 10, NewOnly: true}, []TopRow{
+			{Rank: 1, Name: collab, Count: 1, MBID: artistRA},
+		}},
+		{"filtered spelling", Filter{Artist: alias}, []TopRow{
+			{Rank: 1, Name: canonical, Count: 2, MBID: artistRA},
+		}},
+		{"earlier alias outside filter", Filter{Artist: alias, From: base + 20, NewOnly: true}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows, err := s.Top(ctx, Artists, tc.filter, 0)
+			if err != nil || !slices.Equal(rows, tc.want) {
+				t.Fatalf("rows = %+v, %v, want %+v", rows, err, tc.want)
+			}
+		})
 	}
 }
 

@@ -235,11 +235,14 @@ the release axis that `--bucket` shapes.
   present (so different credits of the same recording or release merge) and fall back to
   name otherwise, so nothing is dropped — though the genre, country and era stats can't see
   those listens at all. [`sync --remap`](#--remap) goes back and tries to identify them.
-- **Artists** are grouped by their credited name, case-insensitively — the way your listens
-  are labelled — so everything scrobbled as "Skrillex" is one artist, while a genuinely
-  different credit like "Skrillex & Diplo" is its own. Each artist is tagged with its
-  most-common MBID. Filtering `--artist <name>` matches that exact credit; `--artist <mbid>`
-  matches *every* listen that artist appears on, including collaborations.
+- **Artists.** `top artists` merges credited names when their mapped listens consistently
+  identify the same single artist. The ranking uses the artist name from `enrich` when
+  available. Plays missing an ID count toward the same artist if their credited name
+  has a confirmed mapping elsewhere in your history. `--new-only` uses the earliest play
+  across those names. Credits with multiple artists, conflicting IDs or no known ID are
+  grouped by credited name, case-insensitively. Filtering `--artist <name>` still matches
+  that exact credit. Filtering `--artist <mbid>` matches mapped listens with that artist
+  anywhere in the credit, including collaborations.
 
 ## How the metadata stats are built
 
